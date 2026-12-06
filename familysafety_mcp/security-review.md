@@ -160,11 +160,23 @@ https `login.live.com/oauth20_desktop.srf` URL with `code=`, and reads it with h
 
 - Nothing was sent to Microsoft; neither the fork nor the server has been tried against the
   live service.
-- `get_schedule` uses `GET /v4/devicelimits/schedules/{id}`, which the library does not define
-  (it only PATCHes that path). `get_web_activity` uses an endpoint the library lists but never
-  calls, with `allowStatus=All` from its docs. Either may fail or return an unexpected shape.
+- `get_web_activity` uses an endpoint the library lists but never calls, with `allowStatus=All`
+  from its docs. It may fail or return an unexpected shape.
 - Whether Microsoft keeps a day's allowed time windows when a limit is PATCHed without them.
   `set_daily_limit` re-sends the existing windows when it can read them and says so in its preview.
+- Whether the limits PATCH accepts `appliesTo: "Desktop"`, given the read names that platform
+  `"Windows"` (writes were not tried).
+
+### Schedule read fixed (2026-12-06)
+
+`get_schedule` failed with HTTP 400 because the server's own GET on
+`/v4/devicelimits/schedules/{id}` sent no `Plat-Info` header and no `time` query parameter;
+Microsoft requires both (checked live, read-only: no header gives "The platformInfo field is
+required", `Plat-Info: ALL` gives a different 400, and no `time` gives "Invalid Payload or Query
+Parameter"). The server now uses the library's `get_schedule` with `Plat-Info: Windows`, the
+library URL-encodes the `time` value (a `+hhmm` offset would otherwise be read as a space), and
+`set_daily_limit` treats Desktop and Windows as the same platform when reading the current
+schedule. No new hosts or endpoints.
 
 ## Taking upstream changes
 

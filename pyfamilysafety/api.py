@@ -6,6 +6,7 @@ import logging
 import aiohttp
 import aiohttp.client_exceptions
 from datetime import datetime
+from urllib.parse import quote_plus
 
 from .authenticator import Authenticator
 from .const import ENDPOINTS, BASE_URL, AGGREGATOR_ERROR, USER_AGENT
@@ -45,7 +46,8 @@ class FamilySafetyAPI:
             headers["Plat-Info"] = platform
 
         # Add the current time to kwargs just in case it's needed
-        kwargs['CURRENT_TIME'] = datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z")
+        # url-encoded: a "+hhmm" offset would otherwise be read as a space
+        kwargs['CURRENT_TIME'] = quote_plus(datetime.now().astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"))
 
         # format the URL using the kwargs
         url = e_point.get("url")

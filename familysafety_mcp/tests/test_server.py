@@ -67,12 +67,18 @@ APPS = {"appActivity": [
     {"appId": "appx:Roblox", "displayName": "Roblox", "usage": 600000, "blockState": "NotBlocked",
      "isLegacyBlocked": False, "iconUrl": "", "policy": None},
 ]}
+# Shape of the real schedules GET: the PC platform comes back as "Windows".
+SCHEDULES = {"mode": "PerDeviceType", "schedules": [
+    {"appliesTo": "Windows", "dailyRestrictions": {
+        "sunday": {"allowance": 14400000, "allottedIntervals": [{"begin": "08:00:00", "end": "21:00:00"}]}}},
+]}
 
 
 class FakeAPI:
     def __init__(self, auth):
         self.auth = auth
         self.gets = []
+        self.plat_info = {}
         self.writes = []
         self.unauthorized = False
 
@@ -83,8 +89,9 @@ class FakeAPI:
             self.writes.append((endpoint, body, kw))
             return {"status": 204, "json": ""}
         self.gets.append(endpoint)
+        self.plat_info[endpoint] = platform
         data = {"get_accounts": ROSTER, "get_pending_requests": PENDING,
-                "get_user_app_screentime_usage": APPS}.get(endpoint, {})
+                "get_user_app_screentime_usage": APPS, "get_schedule": SCHEDULES}.get(endpoint, {})
         return {"status": 200, "json": data}
 
     async def async_process_pending_request(self, request, approved, extension_time=0):
@@ -192,6 +199,19 @@ class ConfirmationFlowTests(Base):
         self.assertEqual(user, KID_ID)
         self.assertEqual(body["appliesTo"], "Xbox")
         self.assertEqual(body["dailyRestrictions"], {"saturday": {"allowance": 5400000}, "sunday": {"allowance": 5400000}})
+
+    def test_schedule_read_sends_plat_info_and_desktop_matches_windows(self):
+        async def flow():
+            out = await self.svc.schedule("Alex")
+            self.assertEqual(out["schedule"], SCHEDULES)
+            self.assertEqual(self.api.plat_info["get_schedule"], "Windows")
+            p = await self.svc.set_daily_limit("Alex", "desktop", 60, "sunday", None)
+            self.assertIn("Sunday was 4 h 0 min", p["preview"])
+            await self.svc.set_daily_limit("Alex", "desktop", 60, "sunday", p["confirm_token"])
+        self.run_(flow())
+        _, _, body = self.api.writes[0]
+        self.assertEqual(body["dailyRestrictions"], {"sunday": {
+            "allowance": 3600000, "allottedIntervals": [{"begin": "08:00:00", "end": "21:00:00"}]}})
 
 
 class ApproveTimeTests(Base):

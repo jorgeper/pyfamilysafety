@@ -33,19 +33,18 @@ from fs_core import (  # first: puts this repo's pyfamilysafety on sys.path
 from pyfamilysafety.api import FamilySafetyAPI  # noqa: E402
 from pyfamilysafety.application import Application  # noqa: E402
 from pyfamilysafety.authenticator import Authenticator  # noqa: E402
-from pyfamilysafety.const import ENDPOINTS  # noqa: E402
 from pyfamilysafety.enum import DayOfWeek, OverrideTarget  # noqa: E402
 from pyfamilysafety.exceptions import HttpException, Unauthorized  # noqa: E402
 from pyfamilysafety.schedule import AllottedInterval, DailyRestriction, DeviceLimitsSchedule  # noqa: E402
 
 log = logging.getLogger("familysafety_mcp")
 
-# Read endpoint the library does not define. Unverified: it mirrors the PATCH
-# the library uses for update_schedule; get_schedule degrades gracefully if it fails.
-ENDPOINTS.setdefault("get_device_limits_schedule", {
-    "url": "{BASE_URL}/v4/devicelimits/schedules/{USER_ID}",
-    "method": "GET",
-})
+# The schedules GET needs ?time= (the library's get_schedule adds it) and a concrete
+# Plat-Info header: without one it is a 400, and "ALL" is refused too. Any concrete
+# platform returns every platform's schedule; "Windows" also returns the linked devices.
+SCHEDULE_PLAT_INFO = "Windows"
+# set_daily_limit says "Desktop"; the schedules read calls the same platform "Windows".
+PLATFORM_ALIASES = {"desktop": {"desktop", "windows"}}
 
 
 class FamilyClient:
@@ -133,8 +132,9 @@ def _fmt_minutes(minutes: float | None) -> str:
 
 def _find_platform_schedule(data: Any, platform: str) -> dict | None:
     """Find {'appliesTo': platform, 'dailyRestrictions': ...} anywhere in a response of unknown shape."""
+    names = PLATFORM_ALIASES.get(platform.lower(), {platform.lower()})
     if isinstance(data, dict):
-        if str(data.get("appliesTo", "")).lower() == platform.lower() and "dailyRestrictions" in data:
+        if str(data.get("appliesTo", "")).lower() in names and "dailyRestrictions" in data:
             return data
         children = data.values()
     elif isinstance(data, list):
@@ -249,7 +249,7 @@ class FamilyService:
         k = await self.resolve_kid(kid)
         out: dict[str, Any] = {"kid": k["name"]}
         try:
-            out["schedule"] = await self.client.get("get_device_limits_schedule", USER_ID=k["id"])
+            out["schedule"] = await self.client.get("get_schedule", USER_ID=k["id"], platform=SCHEDULE_PLAT_INFO)
         except HttpException as exc:
             out["schedule"] = None
             out["schedule_note"] = f"Could not read the limits schedule ({mask(exc)}); this endpoint is unofficial."
@@ -320,7 +320,8 @@ class FamilyService:
             current = None
             try:
                 current = _find_platform_schedule(
-                    await self.client.get("get_device_limits_schedule", use_cache=False, USER_ID=k["id"]), plat)
+                    await self.client.get("get_schedule", use_cache=False, USER_ID=k["id"],
+                                          platform=SCHEDULE_PLAT_INFO), plat)
             except HttpException:
                 pass
             restrictions, notes = {}, []

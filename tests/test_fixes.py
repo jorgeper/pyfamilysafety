@@ -150,6 +150,47 @@ class ApproveTests(unittest.TestCase):
         self.assertEqual(sent, [1_800_000])
 
 
+class ScheduleRequestTests(unittest.TestCase):
+    def test_get_schedule_sends_encoded_time_and_plat_info(self):
+        from datetime import datetime, timedelta, timezone
+        from pyfamilysafety.api import FamilySafetyAPI
+        sent = []
+
+        class Resp:
+            status = 200
+            headers = {}
+
+            async def text(self):
+                return "{}"
+
+            async def json(self):
+                return {}
+
+        class Ctx:
+            async def __aenter__(self):
+                return Resp()
+
+            async def __aexit__(self, *exc):
+                return False
+
+        class Session:
+            closed = False
+
+            def request(self, **kwargs):
+                sent.append(kwargs)
+                return Ctx()
+
+        auth = Authenticator(client_session=Session())
+        auth._access_token = ACCESS
+        auth.expires = datetime.now() + timedelta(hours=1)
+        fixed = datetime(2026, 12, 7, 9, 30, 0, tzinfo=timezone(timedelta(hours=5, minutes=30)))
+        with mock.patch("pyfamilysafety.api.datetime") as dt:
+            dt.now.return_value.astimezone.return_value = fixed
+            asyncio.run(FamilySafetyAPI(auth).async_get_schedule("kid"))
+        self.assertTrue(sent[0]["url"].endswith("/v4/devicelimits/schedules/kid?time=2026-12-07T09%3A30%3A00%2B0530"))
+        self.assertEqual(sent[0]["headers"]["Plat-Info"], "Windows")
+
+
 class OverrideTests(unittest.TestCase):
     def test_unknown_device_in_override_response(self):
         account = Account(api=None)
