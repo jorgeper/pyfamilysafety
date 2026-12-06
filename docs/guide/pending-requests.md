@@ -29,7 +29,7 @@ success = await family_safety.approve_pending_request(
 )
 ```
 
-`extension_time` is converted to milliseconds internally (`× 100`).
+`extension_time` is converted to milliseconds internally (`× 1000`).
 
 ## Deny
 

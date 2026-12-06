@@ -1,0 +1,7 @@
+﻿# Direct dependencies. Compile to requirements.txt with hashes (see README).
+# pyfamilysafety itself is not listed: the server imports it from this repo's
+# root (../pyfamilysafety). Its dependencies are pinned here instead.
+aiohttp>=3.12.14
+python-dateutil>=2.7.0
+mcp
+keyring

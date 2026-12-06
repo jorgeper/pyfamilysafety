@@ -54,10 +54,5 @@ setuptools.setup(
     extras_require={
         'dev': DEV_REQUIREMENTS,
     },
-    entry_points={
-        'console_scripts': [
-            'pyfamilysafety=pyfamilysafety:main',
-        ]
-    },
     python_requires='>=3.8, <4',
 )

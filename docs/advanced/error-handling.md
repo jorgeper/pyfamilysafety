@@ -17,6 +17,7 @@ HttpException
 | Exception | Typical cause |
 | --- | --- |
 | `Unauthorized` | Invalid or expired auth code/refresh token during login or refresh |
+| `TokenRefreshError` | Subclass of `Unauthorized`: Microsoft refused the code exchange or token refresh (has `status` and `error`); sign in again |
 | `RequestDenied` | Authenticated but forbidden (wrong account, missing permission) |
 | `AggregatorException` | Microsoft aggregator returned HTTP 500 with the known error string |
 | `HttpException` | Other non-success HTTP status codes |

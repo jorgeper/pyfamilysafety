@@ -19,6 +19,20 @@ class Unauthorized(HttpException):
     def __init__(self) -> None:
         super().__init__("HTTP Unauthorized")
 
+class TokenRefreshError(Unauthorized):
+    """Microsoft refused a token exchange or refresh.
+
+    The saved refresh token is expired or revoked (or the auth code was bad);
+    sign in again. ``status`` is the HTTP status and ``error`` the OAuth error
+    code, if any. Neither contains a token.
+    """
+
+    def __init__(self, status: int = 0, error: "str | None" = None) -> None:
+        HttpException.__init__(
+            self, f"Token refresh failed (HTTP {status}{', ' + error if error else ''}); sign in again")
+        self.status = status
+        self.error = error
+
 class RequestDenied(HttpException):
     """HTTP 403 access denied.
 
