@@ -132,6 +132,30 @@ Kept although the fork fixes the root causes:
    Rotated refresh tokens are written back to Credential Manager.
 4. **Approve time:** the server sends minutes × 60,000 ms itself through the lower-level call.
 
+## Sign-in (login.py)
+
+Microsoft's `oauth20_desktop.srf` page now hides the code from the address bar (`?removed=true`).
+`browser_login.py` gets the code from inside the browser instead. It was written for this repo
+(about 200 lines, standard library plus aiohttp), with no new dependency.
+
+- **Browser:** it starts the installed Edge (or Chrome) with a new temporary profile, so it
+  never touches the person's own profile, cookies or extensions. The profile is deleted
+  afterwards, and if the browser does not exit, its process tree is ended by process id.
+- **DevTools endpoint:** bound to `127.0.0.1` on a random port, and open only during the sign-in.
+  While it is open, another local program running as the same user could connect to it. That
+  program could already read the user's Credential Manager entries, so this adds no new access.
+- **Which requests are paused:** only `https://login.live.com/oauth20_desktop.srf*`, before the
+  request is sent. The code is read from the URL, checked for https, host and path, and the
+  browser is answered with a local "Signed in" page.
+- **Where the code goes:** only to `login.live.com/oauth20_token.srf`, through the
+  allowlisted session.
+- **Disclosure:** neither the code nor the token is printed, logged or written to disk.
+- **Tests:** headless Edge runs against a local page that redirects to that URL. The test shows
+  the code is caught and an error redirect is reported. Microsoft is never contacted.
+
+The manual fallback (`--manual`) asks for the request URL from DevTools. It accepts only an
+https `login.live.com/oauth20_desktop.srf` URL with `code=`, and reads it with hidden input.
+
 ## Not verified
 
 - Nothing was sent to Microsoft; neither the fork nor the server has been tried against the

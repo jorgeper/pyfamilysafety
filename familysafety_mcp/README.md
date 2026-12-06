@@ -74,11 +74,37 @@ without one the PC's timezone is used). It holds no secrets and is not committed
 .\.venv\Scripts\python.exe login.py
 ```
 
-It opens Microsoft's sign-in page. Sign in with the parent account that manages your family (2FA
-works as usual). You land on a blank `login.live.com` page; copy its full address from the address
-bar and paste it into the terminal (the input is hidden). The refresh token is stored in Windows
-Credential Manager under `familysafety-mcp` and is never printed. The server saves the rotated
+It opens Microsoft's sign-in page in a separate Edge window (Chrome if Edge is missing). That
+window uses a fresh, temporary profile, so your usual browser's sign-ins and extensions are not
+involved. Sign in with the parent account that manages your family (2FA works as usual). When
+Microsoft redirects to `oauth20_desktop.srf`, login.py catches the code from that request before
+it leaves the browser. The window then shows "Signed in" and closes, and its profile is deleted.
+Nothing has to be copied.
+
+Why: Microsoft's `oauth20_desktop.srf` page now replaces `code=` in the address bar with
+`?removed=true` once it loads, so copying the address no longer works.
+
+How it works: login.py starts the browser with its DevTools protocol on `127.0.0.1` only, on a
+random port, for the few minutes of the sign-in. It pauses only requests to
+`https://login.live.com/oauth20_desktop.srf*`. No new package is needed (it uses aiohttp, already
+pinned). The code and the token are never printed, logged or written to disk. The refresh token
+goes only into Windows Credential Manager under `familysafety-mcp`. The server saves the rotated
 token each time it refreshes.
+
+**Manual fallback** (`login.py --manual`, for example if the driven window does not work):
+
+1. Run `.\.venv\Scripts\python.exe login.py --manual`. It opens the sign-in page in your usual
+   browser.
+2. Before signing in, press F12, open the **Network** tab and tick **Preserve log**.
+3. Sign in. You land on the "page that is not normally shown" (`?removed=true`).
+4. In the Network tab, filter for `oauth20_desktop` and right-click the first request (its URL
+   has `code=`). Choose **Copy > Copy URL**.
+5. Paste it into the terminal (the input is hidden). A pasted `removed=true` address is refused
+   with a hint.
+
+Do this within a few minutes, because the code expires quickly. If you still get
+`removed=true` with no code anywhere, use a private window so no existing Microsoft session
+interferes.
 
 If a tool answers "Re-login needed: run login.py", the sign-in has expired or been revoked: run
 `login.py` again. To sign out, delete the `familysafety-mcp` entry in Credential Manager
@@ -139,6 +165,7 @@ in the client.
 | `family.py` | Family Safety client and the logic behind each tool |
 | `fs_core.py` | Library path, token store, masking, logging, host allowlist, confirmations, cache, date helpers |
 | `login.py` | One-time sign-in |
+| `browser_login.py` | Catches the sign-in code in a driven Edge/Chrome window (DevTools protocol, local only) |
 | `tests/` | Unit tests with the network mocked |
 | `requirements.in` / `requirements.txt` | Direct dependencies / every dependency pinned with hashes |
 | `logs/` | `server.log` and `changes.log`; not committed |

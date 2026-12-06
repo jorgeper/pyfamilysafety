@@ -317,7 +317,19 @@ class NetworkGuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             login.check_redirect("https://login.live.com/oauth20_desktop.srf?error=access_denied")
         ok = "https://login.live.com/oauth20_desktop.srf?code=M.C1_abc&lc=1033"
-        self.assertEqual(login.check_redirect(ok), ok)
+        self.assertEqual(login.check_redirect(ok), "M.C1_abc")
+        with self.assertRaisesRegex(ValueError, "removed=true.*DevTools"):
+            login.check_redirect("https://login.live.com/oauth20_desktop.srf?removed=true")
+
+    def test_sign_in_saves_token_and_prints_nothing(self):
+        import login
+        keyring = FakeKeyring()
+        out = io.StringIO()
+        with mock.patch.object(Authenticator, "_request_handler", token_response()), \
+                mock.patch.object(login, "make_session", FakeSession), mock.patch("sys.stdout", out):
+            asyncio.run(login.sign_in("M.C1_code", TokenStore(keyring)))
+        self.assertEqual(keyring.get_password(fs_core.KEYRING_SERVICE, fs_core.KEYRING_USER), REFRESH_2)
+        self.assertEqual(out.getvalue(), "")
 
 
 class InputTests(Base):
