@@ -1,5 +1,9 @@
 # Microsoft Family Safety Python Module
 
+> **This is a personal fork** of [pantherale0/pyfamilysafety](https://github.com/pantherale0/pyfamilysafety)
+> with security and bug fixes on top of 2.0.0, on the `fixes` branch. See
+> [docs/changelog.md](docs/changelog.md). It is not published to PyPI.
+
 An async Python client for the Microsoft Family Safety mobile aggregator API.
 
 ## Installation

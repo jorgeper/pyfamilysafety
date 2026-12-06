@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
-from pyfamilysafety.exceptions import Unauthorized
+from pyfamilysafety.exceptions import TokenRefreshError
 
 from .const import (
     TOKEN_ENDPOINT,
@@ -46,7 +46,9 @@ class Authenticator:
 
     @property
     def access_token_expired(self) -> bool:
-        """Check if the access token has expired."""
+        """Check if the access token has expired (or was never obtained)."""
+        if self.expires is None or self._access_token is None:
+            return True
         return self.expires < (datetime.now()+timedelta(minutes=1))
 
     @classmethod
@@ -104,7 +106,11 @@ class Authenticator:
         ) as resp:
             response["status"] = resp.status
             response["text"] = await resp.text()
-            response["json"] = await resp.json()
+            try:
+                response["json"] = await resp.json(content_type=None)
+            except ValueError:
+                # Error pages are not always JSON; callers check the status.
+                response["json"] = None
             response["headers"] = resp.headers
         return response
 
@@ -128,13 +134,7 @@ class Authenticator:
                 data=form
             )
             _LOGGER.debug(">> Token request response %s", tokens["status"])
-            if tokens["status"] == 200:
-                self._access_token = tokens["json"]["access_token"]
-                self.expires = datetime.now() + timedelta(seconds=tokens["json"]["expires_in"])
-                self.refresh_token = tokens["json"]["refresh_token"]
-                self.user_id = tokens["json"]["user_id"]
-            else:
-                raise Unauthorized()
+            self._store_tokens(tokens)
 
     async def perform_refresh(self):
         """Refresh the token."""
@@ -154,10 +154,18 @@ class Authenticator:
                 url=TOKEN_ENDPOINT,
                 data=form
             )
+            # Never log the response body: it holds the access and refresh tokens.
             _LOGGER.debug(">> Token request response %s", tokens["status"])
-            _LOGGER.debug(">> Token response value %s", tokens)
-            if tokens["status"] == 200:
-                self._access_token = tokens["json"]["access_token"]
-                self.expires = datetime.now() + timedelta(seconds=tokens["json"]["expires_in"])
-                self.refresh_token = tokens["json"]["refresh_token"]
-                self.user_id = tokens["json"]["user_id"]
+            self._store_tokens(tokens)
+
+    def _store_tokens(self, tokens: dict) -> None:
+        """Keep the tokens from a successful token response, or raise TokenRefreshError."""
+        body = tokens["json"] if isinstance(tokens["json"], dict) else {}
+        if tokens["status"] != 200 or "access_token" not in body:
+            self._access_token = None
+            self.expires = None
+            raise TokenRefreshError(tokens["status"], body.get("error"))
+        self._access_token = body["access_token"]
+        self.expires = datetime.now() + timedelta(seconds=body["expires_in"])
+        self.refresh_token = body.get("refresh_token", self.refresh_token)
+        self.user_id = body.get("user_id", self.user_id)

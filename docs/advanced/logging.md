@@ -33,8 +33,7 @@ logging.basicConfig(
 ## Security
 
 Do not log `auth.refresh_token` or raw `Authorization` headers in production.
-The sample script in the repository logs the refresh token at DEBUG level for
-development only — remove or redact this in deployed applications.
+The library itself never logs tokens or token responses, at any level.
 
 ## Aggregator warnings
 

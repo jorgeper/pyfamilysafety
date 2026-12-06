@@ -343,7 +343,8 @@ class Account:
             for device in platform.get("devices"):
                 try:
                     self.get_device(device.get("deviceId").replace("g:", "")).update_blocked_status(state)
-                finally:
+                except (IndexError, TypeError):
+                    # The device is not (yet) in self.devices; nothing to update.
                     pass
         self.blocked_platforms = blocked_platforms
 

@@ -134,7 +134,7 @@ class FamilySafety:
         Returns:
             ``True`` if the API responded with HTTP 204.
         """
-        extension_time = extension_time*100 # convert seconds to ms
+        extension_time = extension_time*1000 # convert seconds to ms
         request = self.get_request(request_id)
         response = await self._api.async_process_pending_request(
             request,

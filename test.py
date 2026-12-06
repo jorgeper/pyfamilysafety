@@ -14,7 +14,6 @@ async def main():
         try:
             auth = await Authenticator.create(token=input("Response URL: "))
             _LOGGER.info("Logged in, ready.")
-            _LOGGER.debug("Access token is: %s", auth.refresh_token)
             login = False
             family_safety = FamilySafety(auth)
             await family_safety.update()
