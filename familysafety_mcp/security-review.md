@@ -2,7 +2,7 @@
 
 This covers the library in this repository, which the server in this folder imports directly.
 It is upstream `pyfamilysafety` 2.0.0, reviewed in full on 2026-12-05 before any server code was
-written, plus the fixes made in this fork (branch `fixes`, commit
+written, plus the fixes made in this fork (commit
 `306b26f74fb2aa50fe55add72523e29736926fca`, version `2.0.0+jorgeper.1`).
 
 ## Verdict
@@ -26,7 +26,7 @@ masking as defence in depth.
 | PyPI wheel | `pyfamilysafety-2.0.0-py3-none-any.whl`, sha256 `4bc2639f52d86ced135ff18bdffae1c79190dc2a81dabfbf34a20669cae65445` |
 | PyPI sdist | `pyfamilysafety-2.0.0.tar.gz`, sha256 `0977620af36e89fca83d00c36a7bdfdca93a3b7ad2446cd7dab820c16c95cf06` |
 | Code read | all 14 modules, about 1,000 lines: `__init__`, `api`, `account`, `application`, `authenticator/__init__`, `authenticator/const`, `const`, `device`, `enum`, `exceptions`, `helpers`, `schedule`, `utils`, `_version` |
-| Fork | `fixes` branched from tag `2.0.0`; one commit (`306b26f`) on top, all read and tested |
+| Fork | fixes made on top of tag `2.0.0` in one commit (`306b26f`), all read and tested, then merged into `main` |
 
 ## Provenance: PyPI matches GitHub
 
@@ -147,3 +147,13 @@ Kept although the fork fixes the root causes:
 Read every upstream change to `pyfamilysafety/` and `setup.py` before merging (see README), check
 it again for hosts, token handling, logging, install-time code and dangerous calls, and record
 what was reviewed here.
+
+### Reviewed upstream changes
+
+- 2026-12-05, merged into the fork's `main`: `fd0bb2a` "Added support for loading current
+  schedules" (via PR #42). Adds a `get_schedule` GET on the existing
+  `{BASE_URL}/v4/devicelimits/schedules/{USER_ID}` path, `DeviceLimitsSchedule.from_dict`, an
+  `Account.to_json` debug helper (skips private fields, so no API or token object), and a
+  `CURRENT_TIME` value passed to every request's URL formatting. No new hosts, no dangerous
+  calls, nothing new logged except account data in the sample `test.py`. Confirms the schedule
+  GET path the server already uses. Both test suites pass after the merge.

@@ -157,7 +157,7 @@ The server lives in its own folder so upstream changes to the library rarely con
 
    Look again for what the review checks: hosts, token handling and logging, install-time code,
    `eval`/`exec`/`subprocess`/dynamic imports.
-2. Merge it into `fixes`, keeping the fork's fixes, and run both test suites.
+2. Merge it into `main`, keeping the fork's fixes, and run both test suites.
 3. If the library's dependencies changed, update `requirements.in` and re-pin (next step).
 4. Update `security-review.md` with what was reviewed and found.
 
