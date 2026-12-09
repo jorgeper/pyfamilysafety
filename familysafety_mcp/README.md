@@ -16,15 +16,19 @@ for what the library does and what the fork fixed.
 |---|---|
 | `list_kids` | Family members with Family Safety on |
 | `get_screen_time(kid, start_date, end_date, by)` | Minutes used, by `device` or `app`; dates `YYYY-MM-DD`, default today, at most 31 days |
-| `get_schedule(kid)` | Daily limits per platform and whether a platform is blocked now |
+| `get_schedule(kid)` | Daily limits per platform and whether each platform is usable now: today's limit, used and left minutes, and extra time granted or a parent's block |
 | `get_web_activity(kid, start_date, end_date)` | Websites visited, as Microsoft reports them (raw) |
-| `list_pending_requests` | Requests waiting for you, such as "more time please" |
+| `list_pending_requests` | Requests waiting for you, such as "more time please", with when they were asked |
 | `set_daily_limit(kid, platform, minutes, days)` | Daily allowance for Desktop, Xbox or Mobile on `all`, `weekdays`, `weekends` or named days |
 | `approve_request(request_id, minutes)` | Grant extra screen time for a request |
 | `deny_request(request_id)` | Say no to a request |
 | `block_app(kid, app)` / `unblock_app(kid, app)` | Block or unblock an app or game the kid used in the last 30 days |
 
 A kid can be named by first name, full name, id, or a nickname from `config.json`.
+
+Microsoft gives a pending request a new id every time it is fetched, so `list_pending_requests`
+returns its own `request_id`, built from what stays the same (kid, type, platform, app and the
+times it was asked). Approve and deny look the request up again and send Microsoft's current id.
 
 **Every change takes two calls.** The first changes nothing: it returns a plain-English preview
 and a `confirm_token`. Only a second call with the same arguments and that token acts. The token

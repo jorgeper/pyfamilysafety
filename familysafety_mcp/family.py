@@ -8,8 +8,10 @@ each call.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
-from datetime import date, datetime, timedelta
+import re
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable
 
 import aiohttp
@@ -161,13 +163,114 @@ def _day_restriction(sched: dict, day: str) -> dict | None:
     return None
 
 
+_MS_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$")
+
+
+def _parse_ms_time(value: Any) -> datetime | None:
+    """Parse Microsoft's timestamps, e.g. '2026-12-09T01:18:25.8513058' (7 fraction digits, no zone,
+    meaning UTC) or '2026-12-09T01:53:11.5071764+00:00'. Returns an aware datetime, or None."""
+    if not isinstance(value, str):
+        return None
+    m = _MS_TIME.match(value.strip())
+    if not m:
+        return None
+    base, frac, zone = m.groups()
+    text = base + (f".{(frac + '000000')[:6]}" if frac else "")
+    zone = zone or "+00:00"
+    text += "+00:00" if zone == "Z" else zone
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def _local_iso(value: Any, tz) -> str | None:
+    dt = _parse_ms_time(value)
+    return dt.astimezone(tz).isoformat(timespec="seconds") if dt else None
+
+
+def _request_key(r: dict) -> str:
+    """A request id that stays the same between lookups.
+
+    Microsoft gives a pending request a new "id" on every fetch, so that id cannot be handed to a
+    user and matched later. Kid, type, platform, app, lock time and request time do stay the same.
+    """
+    parts = (r.get("puid"), r.get("type"), r.get("platform"), r.get("appId") or r.get("appName"),
+             r.get("lockTime"), r.get("requestedTime"))
+    raw = "|".join("" if p is None else str(p) for p in parts)
+    return "req-" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _timespan(value: Any) -> timedelta | None:
+    """'08:00:00' or '1.00:00:00' (.NET TimeSpan, days.hh:mm:ss) to a timedelta."""
+    m = re.match(r"^(?:(\d+)\.)?(\d{1,2}):(\d{2})(?::(\d{2}))?", str(value or ""))
+    if not m:
+        return None
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return timedelta(days=d, hours=h, minutes=mi, seconds=s)
+
+
+def _platform_status(platform: str, own: list, all_devices: list, sched: dict | None,
+                     schedule_known: bool, now: datetime, tz) -> dict:
+    """Whether a platform is usable right now, from overrides, today's allowance and allowed hours.
+
+    An override is a parent's "AllowUntil" (extra time, e.g. an approved request) or "BlockUntil";
+    one set on AllDevices applies to every platform. The newest active override wins over the limit.
+    """
+    out: dict[str, Any] = {"platform": platform}
+    active = []
+    for o in list(own) + (list(all_devices) if platform != "AllDevices" else []):
+        until = _parse_ms_time(o.get("validUntil"))
+        if until is None or until > now:
+            active.append((o, until))
+    active.sort(key=lambda x: _parse_ms_time(x[0].get("lastModified")) or datetime.min.replace(tzinfo=timezone.utc))
+    if sched is not None and sched.get("enabled", True) and sched.get("isLimitSet", True):
+        local_now = now.astimezone(tz)
+        day = _day_restriction(sched, local_now.strftime("%A").lower()) or {}
+        allowance = day.get("allowance")
+        used = ms_to_minutes(sched.get("usage"))
+        limit = ms_to_minutes(allowance)
+        out["today"] = {"limit_minutes": limit, "used_minutes": used,
+                        "left_minutes": max(0.0, round(limit - (used or 0), 1)) if limit is not None else None}
+        since_midnight = local_now - local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        windows = [(_timespan(i.get("begin")), _timespan(i.get("end")))
+                   for i in day.get("allottedIntervals") or [] if isinstance(i, dict)]
+        windows = [(b, e) for b, e in windows if b is not None and e is not None]
+        if limit is not None and (used or 0) >= limit:
+            blocked, reason = True, "out of time for today"
+        elif windows and not any(b <= since_midnight < e for b, e in windows):
+            blocked, reason = True, "outside allowed hours"
+        else:
+            blocked, reason = False, "within today's limit"
+    elif sched is not None or schedule_known:
+        blocked, reason = False, "no time limit set"
+    else:
+        blocked, reason = None, "unknown: the limits schedule could not be read"
+    if active:
+        o, until = active[-1]
+        kind = str(o.get("overrideType", ""))
+        when = until.astimezone(tz).isoformat(timespec="seconds") if until else None
+        if kind.lower().startswith("allow"):
+            blocked, reason = False, "extra time granted" + (f" until {when}" if when else "")
+            out["allowed_until"] = when
+        elif kind.lower().startswith("block"):
+            blocked, reason = True, "blocked by a parent" + (f" until {when}" if when else "")
+            out["blocked_until"] = when
+    out["blocked_now"] = blocked
+    out["reason"] = reason
+    out["overrides"] = own
+    return out
+
+
 class FamilyService:
     def __init__(self, client: FamilyClient, settings: Settings,
-                 confirmations: ConfirmationStore | None = None, change_log=log_change) -> None:
+                 confirmations: ConfirmationStore | None = None, change_log=log_change,
+                 clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self.client = client
         self.settings = settings
         self.confirmations = confirmations or ConfirmationStore()
         self._log_change = change_log
+        self._clock = clock
 
     # ------------------------------------------------------------ kids
 
@@ -254,10 +357,15 @@ class FamilyService:
             out["schedule"] = None
             out["schedule_note"] = f"Could not read the limits schedule ({mask(exc)}); this endpoint is unofficial."
         overrides = await self.client.get("get_override_device_restrictions", USER_ID=k["id"], platform="ALL")
+        lockable = (overrides or {}).get("lockablePlatforms", [])
+        all_devices = next((p.get("overrides") or [] for p in lockable if p.get("appliesTo") == "AllDevices"), [])
+        now = self._clock()
         out["platforms"] = [
-            {"platform": p.get("appliesTo"), "blocked_now": len(p.get("overrides") or []) > 0,
-             "overrides": p.get("overrides")}
-            for p in (overrides or {}).get("lockablePlatforms", [])
+            _platform_status(p.get("appliesTo"), p.get("overrides") or [], all_devices,
+                             _find_platform_schedule(out["schedule"], p.get("appliesTo") or "")
+                             if out["schedule"] is not None else None,
+                             out["schedule"] is not None, now, self.settings.tz)
+            for p in lockable
         ]
         return out
 
@@ -275,16 +383,27 @@ class FamilyService:
 
     async def pending(self) -> list[dict]:
         names = {k["id"]: k["name"] for k in await self.kids()}
-        return [{
-            "request_id": r.get("id"),
-            "kid": names.get(str(r.get("puid")), r.get("puid")),
-            "type": r.get("type"),
-            "platform": r.get("platform"),
-            "requested_minutes": ms_to_minutes(r.get("requestedTime")) if isinstance(r.get("requestedTime"), (int, float)) else r.get("requestedTime"),
-            "app": r.get("appName") or r.get("displayName"),
-            "details": {k: v for k, v in r.items() if k not in ("id", "puid", "type", "platform")},
-            "can_approve_here": r.get("type") == "DeviceScreenTime",
-        } for r in await self._pending_raw()]
+        tz = self.settings.tz
+        out = []
+        for r in await self._pending_raw():
+            item = {
+                "request_id": _request_key(r),
+                "kid": names.get(str(r.get("puid")), r.get("puid")),
+                "type": r.get("type"),
+                "platform": r.get("platform"),
+                "app": r.get("appName") or r.get("displayName"),
+                # requestedTime is when the kid asked, not an amount: Microsoft does not say how much
+                # more time is wanted; the parent picks the minutes when approving.
+                "asked_at": _local_iso(r.get("requestedTime"), tz) or _local_iso(r.get("lockTime"), tz),
+                "locked_at": _local_iso(r.get("lockTime"), tz),
+                "message": r.get("message"),
+                "details": {k: v for k, v in r.items() if k not in ("id", "puid", "type", "platform")},
+                "can_approve_here": r.get("type") == "DeviceScreenTime",
+            }
+            if isinstance(r.get("requestedTime"), (int, float)):
+                item["requested_minutes"] = ms_to_minutes(r["requestedTime"])
+            out.append(item)
+        return out
 
     # ------------------------------------------------------------ two-step writes
 
@@ -352,10 +471,19 @@ class FamilyService:
         return await self.two_step("set_daily_limit", args, confirm_token, prepare)
 
     async def _find_request(self, request_id: str) -> tuple[dict, str]:
-        for r in await self._pending_raw(use_cache=False):
-            if str(r.get("id")) == request_id:
-                names = {k["id"]: k["name"] for k in await self.kids()}
-                return r, names.get(str(r.get("puid")), "a family member")
+        """Find a pending request in a fresh lookup by the stable id from list_pending_requests.
+
+        Microsoft's own id changes on every fetch, so match by _request_key; Microsoft's id of this
+        same lookup is still accepted. The returned dict carries this lookup's Microsoft id, which is
+        what an approve or deny must send.
+        """
+        matches = [r for r in await self._pending_raw(use_cache=False)
+                   if request_id in (_request_key(r), str(r.get("id")))]
+        if len(matches) > 1:
+            raise ValueError(f"More than one pending request matches {request_id!r}; use the Family Safety app.")
+        if matches:
+            names = {k["id"]: k["name"] for k in await self.kids()}
+            return matches[0], names.get(str(matches[0].get("puid")), "a family member")
         raise ValueError(f"No pending request with id {request_id!r} (it may have been handled or expired).")
 
     async def approve_request(self, request_id: str, minutes: int, confirm_token: str | None) -> dict:

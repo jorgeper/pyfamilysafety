@@ -83,7 +83,11 @@ async def get_screen_time(kid: str, start_date: str | None = None, end_date: str
 @mcp.tool()
 @tool_errors
 async def get_schedule(kid: str) -> dict:
-    """A kid's device screen-time limits schedule (per platform) and whether a platform is blocked right now."""
+    """A kid's device screen-time limits schedule (per platform) and, per platform, whether it is usable now.
+
+    platforms[]: blocked_now (true/false, or null if unknown), reason, today's limit/used/left minutes,
+    and allowed_until when a parent granted extra time (or blocked_until when a parent blocked it).
+    """
     return await service().schedule(kid)
 
 
@@ -97,7 +101,12 @@ async def get_web_activity(kid: str, start_date: str | None = None, end_date: st
 @mcp.tool()
 @tool_errors
 async def list_pending_requests() -> list[dict]:
-    """Requests from kids waiting for a parent's answer, such as asking for more screen time."""
+    """Requests from kids waiting for a parent's answer, such as asking for more screen time.
+
+    Each has a request_id that stays valid while the request is pending (pass it to approve_request or
+    deny_request), the kid, platform, app, and asked_at (when they asked, local time). A device
+    request does not say how much time the kid wants; the parent chooses the minutes when approving.
+    """
     return await service().pending()
 
 
